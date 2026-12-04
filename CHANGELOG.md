@@ -4,6 +4,18 @@ Toutes les modifications notables apportées à ce projet sont documentées dans
 
 ---
 
+## [2.0.76] - 2026-12-04
+
+### Vraie lecture OCR des photos de recettes (fin des recettes de démonstration)
+- **Scanner de recettes (`src/components/RecipeScanner.tsx`)** : une photo de recette tirait au hasard une des trois recettes de démonstration (Tarte Tatin, Confiture de fraises, Quiche) au lieu de lire la photo. Elle est maintenant réellement lue par le moteur OCR local PaddleOCR (`src/ocr/ocrService.ts`, le même que pour les factures), avec repli automatique sur Tesseract si le navigateur ne le supporte pas.
+  - Suppression des recettes de démonstration et des boutons « tester avec un exemple ».
+  - Préchargement du moteur à l'ouverture du scanner, étapes affichées pendant l'analyse, message clair si aucun texte n'est trouvé.
+  - Le texte réellement lu est gardé avec la recette (`rawExtractedText`) et affichable sous la fiche (« Voir le texte brut lu sur le document »).
+  - Lecture des ingrédients plus robuste : « 2 c. à soupe d'huile », « 200g de farine », plus de confusion entre unité et début du nom (ex. « l » de « lait »).
+- **Synchronisation de version** : passage en `2.0.76` dans `package.json`, `package-lock.json`, `src/version.ts` et `CHANGELOG.md`.
+
+---
+
 ## [2.0.74] - 2026-11-22
 
 ### OCR gratuit dans le navigateur (PaddleOCR) pour les factures et tickets

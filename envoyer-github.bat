@@ -6,7 +6,7 @@ git status --short
 echo.
 git add -u
 git add src scripts
-git commit -m "[v2.0.74] feat(ocr): OCR gratuit dans le navigateur (PaddleOCR) pour factures et tickets"
+git commit -m "[v2.0.76] fix(ocr): vraie lecture OCR des photos de recettes (suppression des recettes de demo)"
 echo.
 echo === Envoi vers GitHub ===
 git push origin feature/marmicout-integration

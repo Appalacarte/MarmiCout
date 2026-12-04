@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef } from 'react';
+﻿import React, { useState, useRef, useEffect } from 'react';
 import { parseDecimalInput } from '../utils';
 import { Camera, Upload, RefreshCw, Check, ArrowLeft, Trash2, Link as LinkIcon, Info } from 'lucide-react';
 import { Product, Recipe, RecipeIngredient, RecipePackaging, Settings } from '../types';
@@ -11,6 +11,7 @@ import {
   cleanProductName,
 } from '../utils/units';
 import mammoth from 'mammoth';
+import { isLocalOcrSupported, preloadOcr, recognizeImage } from '../ocr/ocrService';
 
 interface RecipeScannerProps {
   onClose: () => void;
@@ -19,66 +20,18 @@ interface RecipeScannerProps {
   settings: Settings;
 }
 
-// Recettes de démonstration pour simuler l'extraction OCR / IA de manière réaliste
-const MOCK_RECIPES = [
-  {
-    id: 'demo1',
-    name: 'Tarte Tatin de Grand-Mère',
-    category: 'Tarte',
-    portions: 6,
-    description: 'Une Tarte Tatin renversante avec des pommes fondantes caramélisées.',
-    utensilsNotes: 'Moule à tatin de 24cm, poêle en cuivre, rouleau à pâtisserie.',
-    notes: 'Servir chaud avec une boule de glace vanille ou une cuillère de crème fraîche.',
-    ingredients: [
-      { customName: 'Farine de blé', qtyUsed: 200, unit: 'g' },
-      { customName: 'Beurre doux', qtyUsed: 120, unit: 'g' },
-      { customName: 'Pommes Golden', qtyUsed: 1.2, unit: 'kg' },
-      { customName: 'Sucre en poudre', qtyUsed: 150, unit: 'g' },
-      { customName: 'Cannelle moulue', qtyUsed: 5, unit: 'g' }
-    ],
-    instructions: "1. Faire un caramel à sec directement dans le moule avec 100g de sucre.\n2. Éplucher les pommes Golden, les couper en quatre.\n3. Disposer les pommes debout bien serrées dans le caramel refroidi et parsemer de lamelles de beurre (50g) et du reste du sucre.\n4. Étaler la pâte brisée (faite avec la farine et les 70g de beurre restant) par-dessus, rentrer les bords.\n5. Cuire à 180°C pendant 35 à 40 minutes. Laisser reposer 5 min et retourner."
-  },
-  {
-    id: 'demo2',
-    name: 'Confiture de Fraises Artisanale',
-    category: 'Confiture',
-    portions: 8, // Équivaut à 8 pots de confiture
-    description: 'Confiture maison onctueuse préparée avec des fruits frais de saison.',
-    utensilsNotes: 'Grande bassine à confiture en cuivre ou inox, louche, 8 pots stérilisés.',
-    notes: 'Remplir les pots à chaud, fermer et retourner immédiatement.',
-    ingredients: [
-      { customName: 'Fraises fraîches', qtyUsed: 2.0, unit: 'kg' },
-      { customName: 'Sucre cristal', qtyUsed: 1.8, unit: 'kg' },
-      { customName: 'Citron pressé', qtyUsed: 1, unit: 'pièce' },
-      { customName: 'Pots en verre vides', qtyUsed: 8, unit: 'pièce' }
-    ],
-    instructions: "1. Laver, équeuter et couper les fraises en morceaux.\n2. Dans une grande bassine, mélanger les fraises, le sucre cristal et le jus de citron.\n3. Laisser macérer pendant 2 heures pour dissoudre le sucre.\n4. Porter à ébullition à feu vif en remuant continuellement.\n5. Cuire pendant 30 minutes. Vérifier la cuisson sur une assiette froide.\n6. Mettre en pot immédiatement."
-  },
-  {
-    id: 'demo3',
-    name: 'Quiche Gourmande aux Poireaux',
-    category: 'Plat Cuisiné',
-    portions: 4,
-    description: 'Une quiche salée croustillante avec des poireaux fondus et du fromage de chèvre frais.',
-    utensilsNotes: 'Moule à tarte de 28cm, poêle, fouet.',
-    notes: 'Idéal pour le marché du samedi midi.',
-    ingredients: [
-      { customName: 'Poireaux émincés', qtyUsed: 500, unit: 'g' },
-      { customName: 'Beurre gastronomique', qtyUsed: 30, unit: 'g' },
-      { customName: 'Œufs frais', qtyUsed: 3, unit: 'pièce' },
-      { customName: 'Lait demi-écrémé', qtyUsed: 15, unit: 'cl' },
-      { customName: 'Fromage de chèvre', qtyUsed: 100, unit: 'g' },
-      { customName: 'Farine T55 (pâte)', qtyUsed: 200, unit: 'g' }
-    ],
-    instructions: "1. Préparer une pâte brisée rapide et l'étaler dans le moule à tarte.\n2. Faire revenir les poireaux émincés dans le beurre à la poêle pendant 15 min.\n3. Disposer les poireaux cuits sur le fond de pâte.\n4. Dans un saladier, fouetter les œufs avec le lait, saler et poivrer.\n5. Verser l'appareil aux œufs sur les poireaux.\n6. Disposer des tranches de fromage de chèvre sur le dessus.\n7. Enfourner à 190°C pendant 30 minutes."
-  }
-];
-
 export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, products, settings }) => {
   const [step, setStep] = useState<'idle' | 'analyzing' | 'validating'>('idle');
   const [sourceImage, setSourceImage] = useState<string | null>(null);
   const [confidence, setConfidence] = useState(0);
+  const [ocrStage, setOcrStage] = useState<'download' | 'detect' | 'recognize' | 'fallback' | null>(null);
+  const [rawText, setRawText] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Préchargement du moteur OCR local dès l'ouverture du scanner (comme pour les factures)
+  useEffect(() => {
+    if (isLocalOcrSupported()) preloadOcr();
+  }, []);
 
   // Valeurs du formulaire d'édition
   const [recipeName, setRecipeName] = useState('');
@@ -159,7 +112,7 @@ export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, p
     let currentSection: 'meta' | 'ingredients' | 'instructions' | 'notes' = 'meta';
 
     // Regex pour extraire : [quantité] [unité] [nom]
-    const ingLineRegex = /^[-*•\s]*([\d,./]+)?\s*(c\.?\s*[àa]\s*soupe|c\.?\s*[àa]\.?\s*s\.?|cuill[èe]res?\s+[àa]\s+soupe|cas|cs|tbsp|c\.?\s*[àa]\s*caf[ée]|c\.?\s*[àa]\.?\s*c\.?|cuill[èe]res?\s+[àa]\s+caf[ée]|cac|cc|tsp|cuill[èe]res?|mg|gr?|grammes?|kg|kilos?|ml|cl|dl|l|litres?|pi[èe]ces?|unit[ée]s?|œufs?|oeufs?|pots?|sachets?|bouteilles?|bo[îi]tes?)?\s*(?:de|d')?\s+(.+)$/i;
+    const ingLineRegex = /^[-*•\s]*([\d,./]+)?\s*(c\.?\s*[àa]\s*soupe|c\.?\s*[àa]\.?\s*s\.?|cuill[èe]res?\s+[àa]\s+soupe|cas|cs|tbsp|c\.?\s*[àa]\s*caf[ée]|c\.?\s*[àa]\.?\s*c\.?|cuill[èe]res?\s+[àa]\s+caf[ée]|cac|cc|tsp|cuill[èe]res?|mg|gr?|grammes?|kg|kilos?|ml|cl|dl|l|litres?|pi[èe]ces?|unit[ée]s?|œufs?|oeufs?|pots?|sachets?|bouteilles?|bo[îi]tes?)?(?![a-zà-ÿœæ])\.?\s*(?:de\s+|d['’]\s*)?(.+)$/i;
 
     lines.forEach((line, index) => {
       if (index === 0 && line === name) return;
@@ -261,104 +214,130 @@ export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, p
     };
   };
 
-  // Simuler le processus d'analyse OCR
-  const launchOCR = (mockData: typeof MOCK_RECIPES[0], imageBase64: string | null) => {
-    setStep('analyzing');
-    setSourceImage(imageBase64);
-    
-    // Défilement progressif du taux de confiance pour faire réaliste
-    let currentConf = 0;
-    const interval = setInterval(() => {
-      currentConf += 8;
-      if (currentConf >= 94) {
-        currentConf = 94;
-        clearInterval(interval);
+  // Remplit la fiche à partir d'un texte (OCR de photo, fichier texte ou Word)
+  const fillFormFromText = (text: string, sourceLabel: string) => {
+    setRawText(text);
+    const parsed = parseRecipeFromText(text);
+
+    setRecipeName(parsed.name);
+    setRecipeCategory(settings.recipeCategories[0]);
+    setRecipeDescription(parsed.description || `Importé depuis ${sourceLabel}`);
+    setRecipePortions(parsed.portions);
+    setRecipeInstructions(parsed.instructions);
+    setRecipeNotes(parsed.notes);
+
+    const mappedIngredients = parsed.ingredients.map(ing => {
+      const matchedId = autoMapIngredient(ing.customName);
+      const matchedProd = matchedId ? products.find(p => p.id === matchedId) : undefined;
+      const normIngUnit = normalizeUnit(ing.unit) || 'pièce';
+      const finalUnit = matchedProd
+        ? (areUnitsCompatible(normIngUnit, matchedProd.unit) ? normIngUnit : (normalizeUnit(matchedProd.unit) || matchedProd.unit))
+        : normIngUnit;
+      return {
+        customName: ing.customName,
+        qtyUsed: ing.qtyUsed,
+        unit: finalUnit,
+        productId: matchedId,
+        customCostPerUnit: 0
+      };
+    });
+
+    setIngredients(mappedIngredients);
+    setStep('validating');
+  };
+
+  // Aperçu léger de la photo (JPEG ≤ 1600 px) gardé avec la recette
+  const makePreview = async (file: File): Promise<string | null> => {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions);
+      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      return canvas.toDataURL('image/jpeg', 0.85);
+    } catch {
+      return null;
+    }
+  };
+
+  // Repli : Tesseract (si le navigateur ne peut pas faire tourner l'OCR local)
+  const recognizeWithTesseract = async (file: File) => {
+    const { createWorker } = await import('tesseract.js');
+    const worker = await createWorker('fra', undefined, {
+      logger: m => {
+        if (m.status === 'recognizing text' && typeof m.progress === 'number') setConfidence(Math.round(m.progress * 100));
       }
-      setConfidence(currentConf);
-    }, 100);
+    });
+    try {
+      const { data } = await worker.recognize(file);
+      return { text: data.text, confidence: data.confidence };
+    } finally {
+      await worker.terminate();
+    }
+  };
 
-    setTimeout(() => {
-      clearInterval(interval);
-      setConfidence(94);
-      
-      // Préremplir le formulaire avec la recette extraite
-      setRecipeName(mockData.name);
-      setRecipeCategory(settings.recipeCategories.includes(mockData.category) ? mockData.category : settings.recipeCategories[0]);
-      setRecipeDescription(mockData.description);
-      setRecipePortions(mockData.portions);
-      setRecipeInstructions(mockData.instructions);
-      setRecipeNotes(mockData.notes);
+  // Lecture réelle d'une photo de recette par OCR, 100 % dans le navigateur (même moteur que les factures)
+  const launchOCR = async (file: File) => {
+    setStep('analyzing');
+    setConfidence(0);
+    setOcrStage(null);
+    setSourceImage(null);
 
-      // Traiter les ingrédients et faire les correspondances automatiques
-      const mappedIngredients = mockData.ingredients.map(ing => {
-        const matchedId = autoMapIngredient(ing.customName);
-        const matchedProd = matchedId ? products.find(p => p.id === matchedId) : undefined;
-        const normIngUnit = normalizeUnit(ing.unit) || 'pièce';
-        const finalUnit = matchedProd
-          ? (areUnitsCompatible(normIngUnit, matchedProd.unit) ? normIngUnit : (normalizeUnit(matchedProd.unit) || matchedProd.unit))
-          : normIngUnit;
-        return {
-          customName: ing.customName,
-          qtyUsed: ing.qtyUsed,
-          unit: finalUnit,
-          productId: matchedId,
-          customCostPerUnit: 0 // Par défaut à 0, modifiable s'il n'est pas lié
-        };
-      });
+    try {
+      const previewPromise = makePreview(file);
+      let text = '';
+      let ocrConfidence = 0;
 
-      setIngredients(mappedIngredients);
-      setStep('validating');
-    }, 1800);
+      if (isLocalOcrSupported()) {
+        try {
+          const result = await recognizeImage(file, {
+            onProgress: (fraction, stage) => {
+              setOcrStage(stage);
+              setConfidence(Math.round(fraction * 100));
+            }
+          });
+          console.info(`[OCR recette] ${result.lines.length} lignes en ${Math.round(result.timings.totalMs)} ms`, result.timings);
+          text = result.text;
+          ocrConfidence = result.confidence;
+        } catch (err) {
+          console.warn('[OCR recette] Lecture locale impossible, repli sur Tesseract', err);
+        }
+      }
+
+      if (!text.trim()) {
+        setOcrStage('fallback');
+        setConfidence(0);
+        const fallback = await recognizeWithTesseract(file);
+        text = fallback.text;
+        ocrConfidence = fallback.confidence;
+      }
+
+      setSourceImage(await previewPromise);
+
+      if (text.trim().length < 10) {
+        alert("Aucun texte lisible n'a été trouvé sur la photo. Réessayez avec une photo nette, bien éclairée et prise bien à plat.");
+        setStep('idle');
+        return;
+      }
+
+      setConfidence(Math.round(ocrConfidence));
+      fillFormFromText(text, 'une photo');
+    } catch (err) {
+      console.error('Erreur OCR recette', err);
+      alert("La lecture automatique (OCR) de la photo a échoué. Réessayez avec une photo plus nette.");
+      setStep('idle');
+    } finally {
+      setOcrStage(null);
+    }
   };
 
   // Analyser un fichier texte / Word
   const launchFileAnalysis = (fileName: string, extractedText: string) => {
-    setStep('analyzing');
     setSourceImage(null);
-    setConfidence(0);
-    
-    let currentConf = 0;
-    const interval = setInterval(() => {
-      currentConf += 12;
-      if (currentConf >= 98) {
-        currentConf = 98;
-        clearInterval(interval);
-      }
-      setConfidence(currentConf);
-    }, 80);
-
-    setTimeout(() => {
-      clearInterval(interval);
-      setConfidence(98);
-      
-      const parsed = parseRecipeFromText(extractedText);
-      
-      setRecipeName(parsed.name);
-      setRecipeCategory(settings.recipeCategories[0]);
-      setRecipeDescription(parsed.description || `Importé depuis le fichier ${fileName}`);
-      setRecipePortions(parsed.portions);
-      setRecipeInstructions(parsed.instructions);
-      setRecipeNotes(parsed.notes);
-
-      const mappedIngredients = parsed.ingredients.map(ing => {
-        const matchedId = autoMapIngredient(ing.customName);
-        const matchedProd = matchedId ? products.find(p => p.id === matchedId) : undefined;
-        const normIngUnit = normalizeUnit(ing.unit) || 'pièce';
-        const finalUnit = matchedProd
-          ? (areUnitsCompatible(normIngUnit, matchedProd.unit) ? normIngUnit : (normalizeUnit(matchedProd.unit) || matchedProd.unit))
-          : normIngUnit;
-        return {
-          customName: ing.customName,
-          qtyUsed: ing.qtyUsed,
-          unit: finalUnit,
-          productId: matchedId,
-          customCostPerUnit: 0
-        };
-      });
-
-      setIngredients(mappedIngredients);
-      setStep('validating');
-    }, 1200);
+    setConfidence(100);
+    fillFormFromText(extractedText, `le fichier ${fileName}`);
   };
 
   // Gérer le chargement d'un fichier (Photo, Texte ou Word) par l'utilisateur
@@ -399,13 +378,7 @@ export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, p
     }
     // 4. Images / Captures
     else if (file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const base64 = event.target?.result as string;
-        const randomDemo = MOCK_RECIPES[Math.floor(Math.random() * MOCK_RECIPES.length)];
-        launchOCR(randomDemo, base64);
-      };
-      reader.readAsDataURL(file);
+      launchOCR(file);
     }
     else {
       alert("Format de fichier non supporté. Veuillez importer une image, un fichier texte (.txt) ou Word (.docx).");
@@ -497,7 +470,7 @@ export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, p
       isActive: true,
       originalPortions: recipePortions,
       sourceImage: sourceImage || undefined,
-      rawExtractedText: `Texte extrait par OCR de la recette : ${recipeName}.\nIngrédients : ${ingredients.map(i => `${i.customName} (${i.qtyUsed} ${normalizeUnit(i.unit) || i.unit})`).join(', ')}`
+      rawExtractedText: rawText || undefined
     };
 
     // Maper les ingrédients au format de base de données
@@ -562,25 +535,6 @@ export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, p
             </label>
           </div>
 
-          {/* Démonstrateur rapide en un clic */}
-          <div style={{ marginTop: '40px', borderTop: '1px solid var(--color-border)', paddingTop: '24px' }}>
-            <span className="form-label" style={{ display: 'block', marginBottom: '12px' }}>
-              Ou tester l'extraction instantanément avec un exemple de recette :
-            </span>
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px' }}>
-              {MOCK_RECIPES.map(demo => (
-                <button
-                  key={demo.id}
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ fontSize: '13px', height: '36px', padding: '0 12px' }}
-                  onClick={() => launchOCR(demo, null)}
-                >
-                  📄 {demo.name} ({demo.portions} parts)
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
       )}
 
@@ -590,14 +544,18 @@ export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, p
           <RefreshCw size={40} style={{ animation: 'spin 1.5s linear infinite', color: 'var(--color-primary)', marginBottom: '20px' }} />
           <h3 style={{ fontSize: '18px', fontWeight: '700', marginBottom: '8px' }}>Analyse intelligente de l'image...</h3>
           <p style={{ color: 'var(--color-dark-light)', fontSize: '14px', marginBottom: '20px' }}>
-            Recherche du texte, détection des ingrédients et extraction des quantités.
+            {ocrStage === 'download' ? 'Téléchargement du moteur de lecture (première fois uniquement)...'
+              : ocrStage === 'detect' ? 'Repérage des zones de texte sur la photo...'
+              : ocrStage === 'recognize' ? 'Lecture du texte de la recette...'
+              : ocrStage === 'fallback' ? 'Lecture du texte (mode compatibilité)...'
+              : 'Recherche du texte, détection des ingrédients et extraction des quantités.'}
           </p>
 
           <div style={{ width: '100%', maxWidth: '280px', height: '8px', backgroundColor: 'var(--color-light)', borderRadius: '4px', overflow: 'hidden', marginBottom: '8px' }}>
             <div style={{ width: `${confidence}%`, height: '100%', backgroundColor: 'var(--color-primary)', transition: 'width 0.1s ease' }} />
           </div>
           <span style={{ fontSize: '12px', fontWeight: '600', color: 'var(--color-primary)' }}>
-            Confiance OCR : {confidence}%
+            Progression : {confidence}%
           </span>
         </div>
       )}
@@ -608,7 +566,7 @@ export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, p
           
           <div className="badge badge-success" style={{ padding: '10px 16px', display: 'flex', gap: '8px', alignItems: 'center' }}>
             <Check size={16} />
-            <span>Extraction réussie avec {confidence}% de confiance ! Veuillez valider ou corriger la fiche ci-dessous.</span>
+            <span>Texte lu (confiance {confidence}%). Vérifiez et corrigez la fiche ci-dessous : la lecture automatique peut faire des erreurs.</span>
           </div>
 
           <div className="grid-cols-details">
@@ -829,6 +787,13 @@ export const RecipeScanner: React.FC<RecipeScannerProps> = ({ onClose, onSave, p
                   onChange={(e) => setRecipeNotes(e.target.value)}
                 />
               </div>
+
+              {rawText && (
+                <details style={{ marginTop: '8px' }}>
+                  <summary style={{ cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>Voir le texte brut lu sur le document</summary>
+                  <pre style={{ whiteSpace: 'pre-wrap', fontSize: '12px', backgroundColor: 'var(--color-light)', padding: '10px', borderRadius: 'var(--radius-md)', marginTop: '8px', maxHeight: '240px', overflow: 'auto' }}>{rawText}</pre>
+                </details>
+              )}
             </div>
 
             {/* SYNTHÈSE DES COÛTS DROITE */}

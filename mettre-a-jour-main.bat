@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-echo === Mise a jour de main avec la version 2.0.72 ===
+echo === Mise a jour de main avec la version 2.0.76 ===
 git fetch origin
 git checkout main
 git pull --ff-only origin main
