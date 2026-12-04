@@ -22,7 +22,7 @@
     "lucide-react": "^1.18.0",
     "mammoth": "^1.12.0",
     "onnxruntime-web": "^1.31.1",
-    "pdfjs-dist": "^6.1.200",
+    "pdfjs-dist": "^6.2.108",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "tesseract.js": "^7.0.0"
